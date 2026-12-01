@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Student Certificate Verification</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --border: #334155;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #6366f1;
+    --accent-hover: #4f46e5;
+    --ok: #22c55e;
+    --bad: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 24px;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin-bottom: 4px; }
+  .subtitle { color: var(--muted); margin-bottom: 24px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  .card h2 { margin-top: 0; font-size: 1.1rem; }
+  label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; }
+  input {
+    width: 100%;
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: #0b1220;
+    color: var(--text);
+    font-size: 0.95rem;
+  }
+  button {
+    margin-top: 14px;
+    padding: 10px 18px;
+    border: none;
+    border-radius: 8px;
+    background: var(--accent);
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+    font-size: 0.95rem;
+  }
+  button:hover { background: var(--accent-hover); }
+  button:disabled { background: var(--border); cursor: not-allowed; }
+  .status { margin-top: 12px; font-size: 0.9rem; white-space: pre-wrap; word-break: break-all; }
+  .ok { color: var(--ok); }
+  .bad { color: var(--bad); }
+  .pill {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+  .pill.valid { background: rgba(34,197,94,0.15); color: var(--ok); }
+  .pill.invalid { background: rgba(239,68,68,0.15); color: var(--bad); }
+  .result-row { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed var(--border); font-size: 0.9rem; }
+  .result-row:last-child { border-bottom: none; }
+  .result-key { color: var(--muted); }
+  #walletStatus { font-size: 0.9rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎓 Student Certificate Verification</h1>
+  <p class="subtitle">Blockchain-backed certificate issuance &amp; verification, powered by the CertificateRegistry smart contract.</p>
+
+  <div class="card">
+    <h2>1. Connect Wallet</h2>
+    <button id="connectBtn">Connect MetaMask</button>
+    <div id="walletStatus" class="status">Not connected.</div>
+  </div>
+
+  <div class="card">
+    <h2>2. Verify a Certificate</h2>
+    <p class="subtitle" style="margin:0 0 4px;">Anyone can verify — no wallet connection or gas required.</p>
+    <label for="verifyId">Certificate ID (0x...)</label>
+    <input id="verifyId" placeholder="0xabc123..." />
+    <button id="verifyBtn">Verify</button>
+    <div id="verifyResult"></div>
+  </div>
+
+  <div class="card">
+    <h2>3. Issue a Certificate (authorized institutions only)</h2>
+    <label for="studentName">Student name</label>
+    <input id="studentName" placeholder="Jane Doe" />
+    <label for="studentId">Student ID / roll number</label>
+    <input id="studentId" placeholder="STU-001" />
+    <label for="courseName">Course / degree</label>
+    <input id="courseName" placeholder="B.Sc. Computer Science" />
+    <label for="institutionName">Institution name</label>
+    <input id="institutionName" placeholder="Demo University" />
+    <button id="issueBtn">Issue Certificate</button>
+    <div id="issueStatus" class="status"></div>
+  </div>
+
+  <div class="card">
+    <h2>4. Admin: Authorize an Institution (contract owner only)</h2>
+    <label for="institutionAddress">Institution wallet address</label>
+    <input id="institutionAddress" placeholder="0x..." />
+    <label for="authInstitutionName">Institution display name</label>
+    <input id="authInstitutionName" placeholder="Example University" />
+    <button id="authorizeBtn">Authorize Institution</button>
+    <div id="authStatus" class="status"></div>
+  </div>
+</div>
+
+<script type="module">
+  import { ethers } from "https://cdn.jsdelivr.net/npm/ethers@6.13.4/+esm";
+
+  // ---- Fill these in after running scripts/deploy.js ----
+  const CONTRACT_ADDRESS = "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512";
+  const CONTRACT_ABI = [
+    "function owner() view returns (address)",
+    "function authorizedInstitutions(address) view returns (bool)",
+    "function institutionNames(address) view returns (string)",
+    "function authorizeInstitution(address institution, string name)",
+    "function revokeInstitution(address institution)",
+    "function issueCertificate(string studentName, string studentId, string courseName, string institutionName) returns (bytes32)",
+    "function revokeCertificate(bytes32 certificateId)",
+    "function verifyCertificate(bytes32 certificateId) view returns (bool valid, string studentName, string studentId, string courseName, string institutionName, uint256 issueDate, address issuer)",
+    "function totalCertificates() view returns (uint256)",
+    "function getCertificateIdAt(uint256 index) view returns (bytes32)",
+    "event CertificateIssued(bytes32 indexed certificateId, address indexed issuer, string studentId, string courseName, uint256 issueDate)"
+  ];
+  // --------------------------------------------------------
+
+  let provider, signer, contract, readOnlyContract;
+
+  function setStatus(el, message, kind) {
+    el.textContent = message;
+    el.className = "status" + (kind ? " " + kind : "");
+  }
+
+  async function getReadProvider() {
+    if (window.ethereum) return new ethers.BrowserProvider(window.ethereum);
+    // Fallback read-only provider if no wallet is installed (verification still works).
+    return ethers.getDefaultProvider();
+  }
+
+  document.getElementById("connectBtn").addEventListener("click", async () => {
+    const walletStatus = document.getElementById("walletStatus");
+    if (!window.ethereum) {
+      setStatus(walletStatus, "No wallet found. Install MetaMask to issue or authorize certificates. You can still verify certificates below.", "bad");
+      return;
+    }
+    try {
+      provider = new ethers.BrowserProvider(window.ethereum);
+      await provider.send("eth_requestAccounts", []);
+      signer = await provider.getSigner();
+      contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
+      const address = await signer.getAddress();
+      setStatus(walletStatus, "Connected as " + address, "ok");
+    } catch (err) {
+      setStatus(walletStatus, "Connection failed: " + err.message, "bad");
+    }
+  });
+
+  document.getElementById("verifyBtn").addEventListener("click", async () => {
+    const resultEl = document.getElementById("verifyResult");
+    const certId = document.getElementById("verifyId").value.trim();
+    resultEl.innerHTML = "";
+    if (!/^0x[0-9a-fA-F]{64}$/.test(certId)) {
+      resultEl.innerHTML = '<div class="status bad">Enter a valid 32-byte certificate ID (0x followed by 64 hex characters).</div>';
+      return;
+    }
+    try {
+      const rp = await getReadProvider();
+      readOnlyContract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, rp);
+      const r = await readOnlyContract.verifyCertificate(certId);
+      const issueDate = new Date(Number(r.issueDate) * 1000).toLocaleString();
+      resultEl.innerHTML = `
+        <div class="card" style="margin-top:12px;background:#0b1220;">
+          <div class="result-row"><span class="result-key">Status</span><span class="pill ${r.valid ? "valid" : "invalid"}">${r.valid ? "VALID" : "REVOKED / INVALID"}</span></div>
+          <div class="result-row"><span class="result-key">Student</span><span>${r.studentName}</span></div>
+          <div class="result-row"><span class="result-key">Student ID</span><span>${r.studentId}</span></div>
+          <div class="result-row"><span class="result-key">Course</span><span>${r.courseName}</span></div>
+          <div class="result-row"><span class="result-key">Institution</span><span>${r.institutionName}</span></div>
+          <div class="result-row"><span class="result-key">Issue date</span><span>${issueDate}</span></div>
+          <div class="result-row"><span class="result-key">Issuer address</span><span>${r.issuer}</span></div>
+        </div>`;
+    } catch (err) {
+      resultEl.innerHTML = `<div class="status bad">Not found or error: ${err.reason || err.message}</div>`;
+    }
+  });
+
+  document.getElementById("issueBtn").addEventListener("click", async () => {
+    const issueStatus = document.getElementById("issueStatus");
+    if (!contract) { setStatus(issueStatus, "Connect your wallet first.", "bad"); return; }
+    const studentName = document.getElementById("studentName").value.trim();
+    const studentId = document.getElementById("studentId").value.trim();
+    const courseName = document.getElementById("courseName").value.trim();
+    const institutionName = document.getElementById("institutionName").value.trim();
+    if (!studentName || !studentId || !courseName || !institutionName) {
+      setStatus(issueStatus, "Fill in all fields.", "bad");
+      return;
+    }
+    try {
+      setStatus(issueStatus, "Submitting transaction...");
+      const tx = await contract.issueCertificate(studentName, studentId, courseName, institutionName);
+      const receipt = await tx.wait();
+      const parsed = receipt.logs
+        .map((log) => { try { return contract.interface.parseLog(log); } catch { return null; } })
+        .find((e) => e && e.name === "CertificateIssued");
+      let certId;
+      if (parsed) {
+        certId = parsed.args.certificateId;
+      } else {
+        const total = await contract.totalCertificates();
+        certId = await contract.getCertificateIdAt(total - 1n);
+      }
+      setStatus(issueStatus, "Certificate issued!\nCertificate ID: " + certId, "ok");
+    } catch (err) {
+      setStatus(issueStatus, "Failed: " + (err.reason || err.message), "bad");
+    }
+  });
+
+  document.getElementById("authorizeBtn").addEventListener("click", async () => {
+    const authStatus = document.getElementById("authStatus");
+    if (!contract) { setStatus(authStatus, "Connect your wallet first.", "bad"); return; }
+    const addr = document.getElementById("institutionAddress").value.trim();
+    const name = document.getElementById("authInstitutionName").value.trim();
+    if (!ethers.isAddress(addr) || !name) {
+      setStatus(authStatus, "Enter a valid wallet address and institution name.", "bad");
+      return;
+    }
+    try {
+      setStatus(authStatus, "Submitting transaction...");
+      const tx = await contract.authorizeInstitution(addr, name);
+      await tx.wait();
+      setStatus(authStatus, "Authorized " + addr + " as \"" + name + "\".", "ok");
+    } catch (err) {
+      setStatus(authStatus, "Failed: " + (err.reason || err.message), "bad");
+    }
+  });
+</script>
+</body>
+</html>
